@@ -1,0 +1,745 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TKCL ワークフロー v14（赤警告修正＋戻るボタン）</title>
+<style>
+:root{--ink:#0f172a;--bg:#f8fafc;--card:#fff;--line:#e2e8f0;--pri:#2563eb;--ok:#16a34a;--muted:#64748b;--alert:#d90429}
+html,body{height:100%}body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,Roboto,'Noto Sans JP','Yu Gothic',Meiryo,sans-serif}
+.wrap{max-width:980px;margin:0 auto;padding:20px 16px 80px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin:16px 0;box-shadow:0 6px 18px #0001}
+h1{margin:8px 0 2px}.muted{color:var(--muted)}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.btn{padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:#eef2ff;cursor:pointer;font-weight:700}
+.btn:hover{filter:brightness(.98)}.btn-pri{background:var(--pri);border-color:var(--pri);color:#fff}.btn-ok{background:var(--ok);border-color:var(--ok);color:#fff}
+.progress{position:relative;height:10px;background:#e5e7eb;border-radius:999px;overflow:hidden}.bar{position:absolute;left:0;top:0;height:100%;width:0;background:linear-gradient(90deg,#60a5fa,#2563eb)}
+.input-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-top:6px}
+.field{border:1px solid var(--line);background:#f9fafb;border-radius:12px;padding:10px 12px;position:relative}
+.field label{display:block;font-size:12px;color:var(--muted);margin-bottom:6px}
+.big-input{width:100%;font-size:24px;line-height:1;border:0;background:transparent;outline:none;padding-right:36px;color:var(--ink)}
+.unit{position:absolute;right:12px;top:12px;color:var(--muted);font-weight:700;font-size:14px}
+.mono{font-variant-numeric:tabular-nums;font-family:ui-monospace,Menlo,Consolas,monospace}
+.eye{background:#f8fafc;border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.eye h3{margin:0 0 6px;color:#2563eb;font-size:14px;text-align:center}
+.fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.fields>div{display:flex;flex-direction:column;min-width:0}
+.fields input[type=number]{font-size:14px;line-height:1.1;padding:8px 10px;height:36px}
+#TKCL_PANEL label{font-size:11px;white-space:nowrap}
+.out{font-family:ui-monospace,Menlo,Consolas,monospace;background:#fff;border:1px dashed var(--line);border-radius:10px;padding:10px;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px;font-size:14px;line-height:1.4}
+.sum-line{display:grid;grid-template-columns:auto auto auto;gap:8px;align-items:baseline}
+.sum-chip{display:inline-block;padding:2px 8px;border:1px solid var(--line);border-radius:999px;white-space:nowrap;font-family:ui-monospace,Menlo,Consolas,monospace}
+.em-red{color:var(--alert);font-weight:700}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#111827;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 4px 14px #0006;font-size:13px;display:none;z-index:9999}
+.toast.show{display:block;animation:fadein .18s ease-out}
+@keyframes fadein{from{opacity:0;transform:translateX(-50%) translateY(6px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}
+</style>
+
+<style>
+  /* 眼鏡処方の年齢入力を少し大きく */
+  #ageGL { width: 160px; height: 40px; font-size: 16px; padding: 6px 10px; }
+</style>
+
+</head>
+<body>
+<header class="wrap">
+  <div style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center">
+    <div><h1>視力フロー → 最終まとめ → CL処方（v14b）</h1><div class="muted" style="font-size:12px">Enter：次へ / Shift+Enter：戻る</div></div>
+    <div class="row"><button class="btn" id="clear_all" type="button">全消去</button></div>
+  </div>
+  <div class="progress" style="margin-top:10px"><div id="bar" class="bar"></div></div>
+  <div class="muted" id="bar_label" style="margin-top:6px">Step 1/11</div>
+</header>
+
+<main class="wrap">
+  <section class="card" id="BINO_in">
+    <h2>① 両眼 レフ値入力 <span class="muted">OD / OS</span></h2>
+    <div class="input-grid">
+      <div class="field"><label>右 S</label><input id="od_s" type="number" step="0.25" inputmode="decimal" class="big-input mono"><span class="unit">D</span></div>
+      <div class="field"><label>右 C（−表記）</label><input id="od_c" type="number" step="0.25" inputmode="decimal" class="big-input mono"><span class="unit">D</span></div>
+      <div class="field"><label>右 AX</label><input id="od_a" type="number" min="0" max="180" step="1" inputmode="numeric" class="big-input mono"><span class="unit">°</span></div>
+    </div>
+    <div class="input-grid" style="margin-top:12px">
+      <div class="field"><label>左 S</label><input id="os_s" type="number" step="0.25" inputmode="decimal" class="big-input mono"><span class="unit">D</span></div>
+      <div class="field"><label>左 C（−表記）</label><input id="os_c" type="number" step="0.25" inputmode="decimal" class="big-input mono"><span class="unit">D</span></div>
+      <div class="field"><label>左 AX</label><input id="os_a" type="number" min="0" max="180" step="1" inputmode="numeric" class="big-input mono"><span class="unit">°</span></div>
+    </div>
+    <div class="row" style="justify-content:space-between;margin-top:12px">
+      <div class="muted" id="err_bino"></div>
+      <div><button type="button" class="btn btn-pri" id="BINO_to_next">次に進む ▶</button></div>
+    </div>
+  </section>
+
+  <section class="card" id="OD_prop" style="display:none">
+    <h2>② 右眼 提案レンズ</h2>
+    <table><thead><tr><th>種別</th><th>S / C × AX</th></tr></thead><tbody><tr><td>提案</td><td class="mono" id="od_out"></td></tr></tbody></table>
+    <div class="row" style="justify-content:space-between">
+      <button class="btn" id="OD_back_in" type="button">◀ 入力に戻る</button>
+      <div><button class="btn btn-pri" id="OD_accept" type="button">この内容で次へ ▶</button></div>
+    </div>
+  </section>
+
+  <section class="card" id="OD_trial" style="display:none">
+    <h2>③ 右眼 球面追加確認</h2>
+    <p id="od_trial_msg"></p>
+    <div class="row" style="justify-content:space-between">
+      <button class="btn" id="OD_trial_back" type="button">◀ 前に戻る</button>
+      <button class="btn btn-pri" id="OD_trial_next" type="button">次に進む ▶</button>
+    </div>
+  </section>
+
+  <section class="card" id="OD_astig" style="display:none">
+    <h2>④ 右眼 乱視の確認</h2>
+    <ul>
+      <li>見えにくい → 乱視度数はそのまま</li>
+      <li>見やすい → <span class="mono" id="od_c_plus050"></span> に度数交換</li>
+      <li>変わらない → <span class="mono" id="od_c_plus025"></span> に度数交換</li>
+    </ul>
+    <div class="row" style="justify-content:space-between;margin-top:8px">
+      <button class="btn" id="OD_astig_back" type="button">◀ 前に戻る</button>
+      <div class="row">
+        <button class="btn" id="OD_astig_less" type="button">見えにくい（そのまま）</button>
+        <button class="btn btn-ok" id="OD_astig_better" type="button">見やすい（+0.50D）</button>
+        <button class="btn" id="OD_astig_same" type="button">変わらない（+0.25D）</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="OD_sph" style="display:none">
+    <h2>⑤ 右眼 球面度数（雲霧）</h2>
+    <table><tbody>
+      <tr><th>開始目安（スタート）</th><td class="mono em-red" id="od_final_start"></td></tr>
+      <tr><th>最高視力の目安（ゴール）</th><td class="mono em-red" id="od_final_maxva"></td></tr>
+    </tbody></table>
+    <div class="row" style="justify-content:space-between">
+      <button class="btn" id="OD_sph_back" type="button">◀ 前に戻る</button>
+      <button class="btn btn-pri" id="OD_sph_next" type="button">次に進む ▶</button>
+    </div>
+  </section>
+
+  <section class="card" id="OS_prop" style="display:none">
+    <h2>⑥ 左眼 提案レンズ</h2>
+    <table><thead><tr><th>種別</th><th>S / C × AX</th></tr></thead><tbody><tr><td>提案</td><td class="mono" id="os_out"></td></tr></tbody></table>
+    <div class="row" style="justify-content:space-between">
+      <button class="btn" id="OS_back_in" type="button">◀ 入力に戻る</button>
+      <div><button class="btn btn-pri" id="OS_accept" type="button">この内容で次へ ▶</button></div>
+    </div>
+  </section>
+
+  <section class="card" id="OS_trial" style="display:none">
+    <h2>⑦ 左眼 球面追加確認</h2>
+    <p id="os_trial_msg"></p>
+    <div class="row" style="justify-content:space-between">
+      <button class="btn" id="OS_trial_back" type="button">◀ 前に戻る</button>
+      <button class="btn btn-pri" id="OS_trial_next" type="button">次に進む ▶</button>
+    </div>
+  </section>
+
+  <section class="card" id="OS_astig" style="display:none">
+    <h2>⑧ 左眼 乱視の確認</h2>
+    <ul>
+      <li>見えにくい → 乱視度数はそのまま</li>
+      <li>見やすい → <span class="mono" id="os_c_plus050"></span> に度数交換</li>
+      <li>変わらない → <span class="mono" id="os_c_plus025"></span> に度数交換</li>
+    </ul>
+    <div class="row" style="justify-content:space-between;margin-top:8px">
+      <button class="btn" id="OS_astig_back" type="button">◀ 前に戻る</button>
+      <div class="row">
+        <button class="btn" id="OS_astig_less" type="button">見えにくい（そのまま）</button>
+        <button class="btn btn-ok" id="OS_astig_better" type="button">見やすい（+0.50D）</button>
+        <button class="btn" id="OS_astig_same" type="button">変わらない（+0.25D）</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="OS_sph" style="display:none">
+    <h2>⑨ 左眼 球面度数（雲霧）</h2>
+    <table><tbody>
+      <tr><th>開始目安（スタート）</th><td class="mono em-red" id="os_final_start"></td></tr>
+      <tr><th>最高視力の目安（ゴール）</th><td class="mono em-red" id="os_final_maxva"></td></tr>
+    </tbody></table>
+    <div class="row" style="justify-content:space-between">
+      <button class="btn" id="OS_sph_back" type="button">◀ 前に戻る</button>
+      <button class="btn btn-pri" id="OS_sph_next" type="button">次に進む ▶</button>
+    </div>
+  </section>
+
+  <section class="card" id="SUM" style="display:none">
+    <h2>⑩ 最終まとめ（OD / OS）</h2>
+    <p class="muted">下記は提案ではなく目安の度数です。</p>
+    <table>
+      <thead><tr><th>眼</th><th>目安レンズ</th><th>レフ値</th></tr></thead>
+      <tbody>
+        <tr><td>OD</td><td class="mono" id="sum_od_out"></td><td class="mono muted" id="sum_od_raw"></td></tr>
+        <tr><td>OS</td><td class="mono" id="sum_os_out"></td><td class="mono muted" id="sum_os_raw"></td></tr>
+      </tbody>
+    </table>
+    <div class="row" style="justify-content:space-between">
+      <button class="btn" id="SUM_back_OS" type="button">◀ 左眼の球面度数へ戻る</button>
+      <div class="row">
+        <button class="btn btn-pri" id="SUM_to_RX" type="button">CL処方を作成 ▶</button>
+        <a class="btn" id="SUM_to_GL" href="#GL">眼鏡処方へ</a>
+        <button class="btn" id="SUM_restart" type="button">最初からやり直す</button>
+      </div>
+    </div>
+  </section>
+<section class="card" id="GL" style="display:none">
+  <h2>⑪ 眼鏡処方</h2>
+  <section id="TKGL_PANEL" class="card" style="background:#f8fffb;scroll-margin-top:80px">
+    <h3 style="margin:0 0 8px">眼鏡処方</h3>
+
+    <div class="row" style="gap:16px;align-items:end;flex-wrap:wrap">
+      <div>
+        <label>年齢</label>
+        <input id="ageGL" type="number" min="20" max="100" step="1" placeholder="例: 45">
+        <div class="muted" style="font-size:12px">年齢によりAdd候補（①〜③）が自動切替</div>
+      </div>
+      <div>
+        <label>Add（加入度：用途別）</label>
+        <select id="add_select">
+          <option value="0">選択してください</option>
+          <option value="1.00">① ノートPC／楽譜 (+1.00D)</option>
+          <option value="1.25">② スマホ／新聞 (+1.25D)</option>
+          <option value="1.50">③ 本 (+1.50D)</option>
+        </select>
+      </div>
+      <button class="btn btn-ok" id="calcBtn" type="button">計算</button>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-top:10px">
+      <div class="eye">
+        <h3>右目 (OD)</h3>
+        <div class="fields">
+          <div><label>Sph</label><input id="od_sph" type="number" step="0.25" inputmode="decimal" placeholder="例: -2.50"></div>
+          <div><label>Cyl（−表記）</label><input id="od_cyl" type="number" step="0.25" inputmode="decimal" placeholder="例: -0.75"></div>
+          <div><label>Axis</label><input id="od_axis" type="number" step="1" inputmode="numeric" min="0" max="180" placeholder="例: 90"></div>
+        </div>
+      </div>
+      <div class="eye">
+        <h3>左目 (OS)</h3>
+        <div class="fields">
+          <div><label>Sph</label><input id="os_sph" type="number" step="0.25" inputmode="decimal" placeholder="例: -1.75"></div>
+          <div><label>Cyl（−表記）</label><input id="os_cyl" type="number" step="0.25" inputmode="decimal" placeholder="例: -0.50"></div>
+          <div><label>Axis</label><input id="os_axis" type="number" step="1" inputmode="numeric" min="0" max="180" placeholder="例: 180"></div>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-top:12px">
+      <div class="out">
+        <strong>右目 (OD) 遠用</strong>
+        <div id="od_far"></div>
+        <strong style="display:block;margin-top:8px">右目 (OD) 近用</strong>
+        <div id="od_near"></div>
+      </div>
+      <div class="out">
+        <strong>左目 (OS) 遠用</strong>
+        <div id="os_far"></div>
+        <strong style="display:block;margin-top:8px">左目 (OS) 近用</strong>
+        <div id="os_near"></div>
+      </div>
+    </div>
+  </section>
+</section>
+
+
+  <section class="card" id="RX" style="display:none">
+    <h2>CL処方</h2>
+    <div class="input-grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">
+      <div class="eye">
+        <h3>右（OD）</h3>
+        <div class="fields">
+          <div><label>S</label><input id="rx_od_s" type="number" step="0.25" inputmode="decimal"></div>
+          <div><label>C（−）</label><input id="rx_od_c" type="number" step="0.25" inputmode="decimal"></div>
+          <div><label>AX</label><input id="rx_od_a" type="number" min="0" max="180" step="1" inputmode="numeric"></div>
+        </div>
+      </div>
+      <div class="eye">
+        <h3>左（OS）</h3>
+        <div class="fields">
+          <div><label>S</label><input id="rx_os_s" type="number" step="0.25" inputmode="decimal"></div>
+          <div><label>C（−）</label><input id="rx_os_c" type="number" step="0.25" inputmode="decimal"></div>
+          <div><label>AX</label><input id="rx_os_a" type="number" min="0" max="180" step="1" inputmode="numeric"></div>
+        </div>
+      </div>
+    </div>
+
+    <section id="TKCL_PANEL" class="card" style="background:#fdfcff">
+      <h3 style="margin:0 0 8px">TK CL Calculator（コンタクト）</h3>
+      <div class="row" style="gap:16px;align-items:end;flex-wrap:wrap">
+        <label><input type="radio" name="mode" value="sv" checked> 単焦点</label>
+        <label><input type="radio" name="mode" value="mf"> 遠近両用</label>
+        <label><input type="radio" name="mode" value="mono"> モノビジョン</label>
+        <div id="domWrap" class="row" style="gap:10px;align-items:center;display:none">
+          <span class="muted" style="font-size:12px">優位眼</span>
+          <label><input type="radio" name="dom" value="R" checked> 右（R）</label>
+          <label><input type="radio" name="dom" value="L"> 左（L）</label>
+        </div>
+        <div id="monoWrap" class="row" style="gap:10px;align-items:center;display:none">
+          <span class="muted" style="font-size:12px">モノビジョン優位眼</span>
+          <label><input type="radio" name="domMono" value="R" checked> 右（R）=遠用</label>
+          <label><input type="radio" name="domMono" value="L"> 左（L）=遠用</label>
+          <span class="muted" style="font-size:12px">※ 非優位眼に <b>+0.50D</b> 加算（近用）</span>
+        </div>
+        <div id="ageWrap" style="display:none">
+          <label style="display:block">年齢（必須 / 遠近両用時）</label>
+          <input id="age" type="number" min="0" step="1" inputmode="numeric" pattern="[0-9]*" disabled>
+          <div id="ageHint" class="muted" style="display:none;color:#b91c1c">遠近両用を選択したら年齢の入力が必須です。</div>
+        </div>
+        <div><label style="display:block">平均K (mm)</label><input id="kMean" type="number" step="0.01" inputmode="decimal"></div>
+        <div class="row" style="align-items:end"><button class="btn" id="btnCLLoad" type="button">Rx値を読み込む</button><button class="btn btn-ok" id="btnCLCalc" type="button">CL計算</button></div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-top:10px">
+        <div class="eye">
+          <h3>右眼（R）</h3>
+          <div class="fields">
+            <div><label>S</label><input id="rS" type="number" step="0.25" inputmode="decimal"></div>
+            <div><label>C（−）</label><input id="rC" type="number" step="0.25" inputmode="decimal"></div>
+            <div><label>AX</label><input id="rAx" type="number" step="1" inputmode="numeric"></div>
+          </div>
+          <div id="outR" class="out"></div>
+        </div>
+        <div class="eye">
+          <h3>左眼（L）</h3>
+          <div class="fields">
+            <div><label>S</label><input id="lS" type="number" step="0.25" inputmode="decimal"></div>
+            <div><label>C（−）</label><input id="lC" type="number" step="0.25" inputmode="decimal"></div>
+            <div><label>AX</label><input id="lAx" type="number" step="1" inputmode="numeric"></div>
+          </div>
+          <div id="outL" class="out"></div>
+        </div>
+      </div>
+      <div id="runtimeError" class="out" style="display:none;border-color:#b91c1c;color:#b91c1c"></div>
+    </section>
+
+    <div class="row" style="justify-content:space-between;margin-top:10px">
+      <button class="btn" id="RX_back_SUM" type="button">◀ 最終まとめに戻る</button>
+    </div>
+  </section>
+</main>
+
+<div id="error_box"></div>
+<div id="toast" class="toast"></div>
+
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const on=(id,evt,fn)=>{const el=$(id); if(!el) return; el.addEventListener(evt,(e)=>{ try{ fn(e);}catch(err){ showError(err);} });};
+function fmt(n){let x=Number(n); if(!isFinite(x)) return '—'; if(Math.abs(x)<1e-6) x=0; return (x>=0?'+':'')+x.toFixed(2)+'D';}
+function ensureMinusC(x){const v=Number(x); if(!isFinite(v)) return NaN; return v>0?-v:v;}
+function addCyl(c,delta){const base=ensureMinusC(c); return Math.round((base+delta)*4)/4;}
+function normAxis180(axis){var a=Number(axis); if(!isFinite(a)) return 180; var n=((a%180)+180)%180; return n===0?180:Math.round(n);}
+function showError(e){const box=$('error_box'); box.textContent='Error: '+(e&&e.message?e.message:String(e)); box.style.display='block';}
+function toast(msg){ const t=$('toast'); if(!t) return; t.textContent=msg; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'), 2200);}
+
+const STEPS=['BINO_in','OD_prop','OD_trial','OD_astig','OD_sph','OS_prop','OS_trial','OS_astig','OS_sph','SUM','RX'];
+const st={od:{s:null,c:null,a:null,c_final:null,s_next:null}, os:{s:null,c:null,a:null,c_final:null,s_next:null}, cur:'BINO_in'};
+function show(id){st.cur=id; STEPS.forEach(k=>{const el=$(k); if(el) el.style.display=(k===id?'block':'none');}); const idx=Math.max(0,STEPS.indexOf(st.cur)); const pct=Math.round(((idx+1)/STEPS.length)*100); const bar=$('bar'),lbl=$('bar_label'); if(bar) bar.style.width=pct+'%'; if(lbl) lbl.textContent=`Step ${idx+1}/${STEPS.length}`;}
+
+function toricCriteria(C,Ax){
+  var cRaw=Number(C);
+  var c=Math.abs(Math.round(cRaw*4)/4);
+  var a=((Number(Ax)%180)+180)%180; if(a===0) a=180;
+  if(((a>=125&&a<=180)||(a>=0&&a<=55)) && c>=1.25) return true; // WTR
+  if((a>=60&&a<=120) && c>=1.00) return true; // ATR
+  return false;
+}
+function toricSnap(C,Ax){ var a=((Number(Ax)%180)+180)%180; var c=Number(C);
+  function inRange(v,a,b){ var lo=Math.min(a,b), hi=Math.max(a,b); return v>=lo && v<=hi; }
+  if((a>=125&&a<=180)||(a>=0&&a<=55)){ if(inRange(c,-1.50,-1.25)) return -0.75; if(inRange(c,-2.00,-1.75)) return -1.25; if(inRange(c,-2.50,-2.25)) return -1.75; if(c<=-2.75) return -2.25; }
+  if(a>=60&&a<=120){ if(inRange(c,-1.25,-1.00)) return -0.75; if(inRange(c,-1.75,-1.50)) return -1.25; if(inRange(c,-2.25,-2.00)) return -1.75; if(c<=-2.50) return -2.25; }
+  return Math.round(c*4)/4;
+}
+function snapCyl(c,a){ const cc=ensureMinusC(c); if(!isFinite(cc)||!isFinite(a)) return 0; return toricCriteria(cc,a)?toricSnap(cc,a):0; }
+
+function sphereFromTable(S){
+  if(!isFinite(S)) return 0;
+  var adj=0;
+  if(S<=-0.25){
+    if(S>=-4.25) adj=0.00; else if(S>=-6.00) adj=+0.25; else if(S>=-8.50) adj=+0.50;
+    else if(S>=-11.00) adj=+1.00; else if(S>=-13.00) adj=+1.25; else if(S>=-14.50) adj=+1.50; else adj=+2.00;
+  } else if(S>=+0.25){
+    if(S<=+3.50) adj=0.00; else if(S<=+5.00) adj=+0.25; else if(S<=+6.50) adj=+0.50;
+    else if(S<=+8.00) adj=+0.75; else if(S<=+9.50) adj=+1.00; else adj=+1.25; adj-=0.50;
+  }
+  return S+adj;
+}
+function eyeComputeCL(S,C,Ax){
+  let sphere = Math.round(sphereFromTable(S)*4)/4;
+  const ax=normAxis180(Ax);
+  const snappedC = snapCyl(C, ax); // 非適応なら0
+  return {sphere:Number(sphere.toFixed(2)), cyl:Number(snappedC.toFixed(2)), ax:ax};
+}
+function suggestBC(k){ var km=Number(k); if(!isFinite(km)) return '—（平均Kを入力）'; return (km+0.80).toFixed(2)+' 〜 '+(km+1.20).toFixed(2)+' mm'; }
+
+// ===== Clinic-configurable: Multifocal ADD by age & dominance =====
+// Edit MF_ADD_CONFIG to match your clinic standard.
+// Each band can be either {both: ADD, labels:{both:'LOW/MID/HIGH'}}
+// or {domAdd:ADD_for_dominant, nonDomAdd:ADD_for_non_dominant, labels:{dom:'',nonDom:''}}
+// Age is inclusive between min and max.
+window.MF_ADD_CONFIG = window.MF_ADD_CONFIG || [
+  {min:40, max:45, both:1.25, labels:{both:'LOW'}},
+  {min:46, max:50, domAdd:1.25, nonDomAdd:1.75, labels:{dom:'LOW', nonDom:'MID'}},
+  {min:51, max:55, both:1.75, labels:{both:'MID'}},
+  {min:56, max:200, domAdd:1.75, nonDomAdd:2.25, labels:{dom:'MID', nonDom:'HIGH'}},
+];
+// ==================================================================
+
+// ===== Clinic-configurable: Multifocal ADD by age & dominance =====
+window.MF_ADD_CONFIG = window.MF_ADD_CONFIG || [
+  {min:40, max:45, both:1.25, labels:{both:'LOW'}},
+  {min:46, max:50, domAdd:1.25, nonDomAdd:1.75, labels:{dom:'LOW', nonDom:'MID'}},
+  {min:51, max:55, both:1.75, labels:{both:'MID'}},
+  {min:56, max:200, domAdd:1.75, nonDomAdd:2.25, labels:{dom:'MID', nonDom:'HIGH'}},
+];
+// ==================================================================
+
+// ===== Clinic-configurable: Multifocal ADD by age & dominance =====
+window.MF_ADD_CONFIG = window.MF_ADD_CONFIG || [
+  {min:40, max:45, both:1.25, labels:{both:'LOW'}},
+  {min:46, max:50, domAdd:1.25, nonDomAdd:1.75, labels:{dom:'LOW', nonDom:'MID'}},
+  {min:51, max:55, both:1.75, labels:{both:'MID'}},
+  {min:56, max:200, domAdd:1.75, nonDomAdd:2.25, labels:{dom:'MID', nonDom:'HIGH'}},
+];
+// ==================================================================
+function computeMfAdds(age, dom){
+  var a = Number(age);
+  if(!isFinite(a) || a < 40) return {r:null,l:null,rLbl:'',lLbl:''};
+  var bands = (window.MF_ADD_CONFIG || []);
+  for (var i=0;i<bands.length;i++){
+    var b=bands[i];
+    if(a>=b.min && a<=b.max){
+      if(typeof b.both === 'number'){
+        var val = b.both;
+        var lbl = (b.labels && (b.labels.both||'')) || '';
+        return {r:val,l:val,rLbl:lbl,lLbl:lbl};
+      }else{
+        var domIsR = (dom==='R');
+        var rVal = domIsR ? b.domAdd : b.nonDomAdd;
+        var lVal = domIsR ? b.nonDomAdd : b.domAdd;
+        var rLbl = (b.labels && (domIsR ? b.dom : b.nonDom)) || '';
+        var lLbl = (b.labels && (domIsR ? b.nonDom : b.dom)) || '';
+        return {r:rVal,l:lVal,rLbl:rLbl,lLbl:lLbl};
+      }
+    }
+  }
+  return {r:null,l:null,rLbl:'',lLbl:''};
+}
+function formatCL(o,bc,warn,addLabel){
+  const base = `推定CL: ${fmt(o.sphere)} / ${fmt(o.cyl)} × ${o.ax}` + (addLabel?(' / ADD '+addLabel):'');
+  const arr=[base];
+  if(bc) arr.push('BC: '+bc);
+  if(warn) arr.push('<span class="em-red">⚠️ '+warn+'</span>');
+  return arr.join('<br>');
+}
+function getMode(){ const m=document.querySelector('input[name="mode"]:checked'); return m?m.value:'sv'; }
+function updateModeUI(){ const mode=getMode(); const ageWrap=$('ageWrap'); const age=$('age'); const hint=$('ageHint'); const domWrap=$('domWrap'); const monoWrap=$('monoWrap');
+  if(mode==='mf'){ if(ageWrap) ageWrap.style.display='block'; if(domWrap) domWrap.style.display='flex'; if(monoWrap) monoWrap.style.display='none'; if(age){ age.disabled=false; } if(hint) hint.style.display='none'; }
+  else if(mode==='mono'){ if(ageWrap) ageWrap.style.display='none'; if(domWrap) domWrap.style.display='none'; if(monoWrap) monoWrap.style.display='flex'; if(age){ age.disabled=true; age.value=''; } if(hint) hint.style.display='none'; }
+  else { if(ageWrap) ageWrap.style.display='none'; if(domWrap) domWrap.style.display='none'; if(monoWrap) monoWrap.style.display='none'; if(age){ age.disabled=true; age.value=''; } if(hint) hint.style.display='none'; }
+}
+
+on('BINO_to_next','click',()=>{
+  const sOD=parseFloat($('od_s').value), cOD=ensureMinusC($('od_c').value), aOD=parseInt($('od_a').value,10);
+  const sOS=parseFloat($('os_s').value), cOS=ensureMinusC($('os_c').value), aOS=parseInt($('os_a').value,10);
+  const errs=[]; let firstId=null;
+  if(!isFinite(sOD)){ errs.push('右S'); firstId=firstId||'od_s'; }
+  if(!isFinite(cOD)){ errs.push('右C'); firstId=firstId||'od_c'; }
+  if(!isFinite(aOD)||aOD<0||aOD>180){ errs.push('右AX'); firstId=firstId||'od_a'; }
+  if(!isFinite(sOS)){ errs.push('左S'); firstId=firstId||'os_s'; }
+  if(!isFinite(cOS)){ errs.push('左C'); firstId=firstId||'os_c'; }
+  if(!isFinite(aOS)||aOS<0||aOS>180){ errs.push('左AX'); firstId=firstId||'os_a'; }
+  if(errs.length){ $('err_bino').textContent='入力エラー: '+errs.join(', '); if(firstId&&$(firstId)) $(firstId).focus(); toast('未入力/範囲外の項目があります'); return; } else { $('err_bino').textContent=''; }
+  st.od={...st.od, s:sOD, c:cOD, a:aOD, s_next:(sOD>0?sOD-0.50:(sOD<0?sOD+0.50:0))};
+  st.os={...st.os, s:sOS, c:cOS, a:aOS, s_next:(sOS>0?sOS-0.50:(sOS<0?sOS+0.50:0))};
+  $('od_out').textContent=`S ${fmt(st.od.s_next)} C ${fmt(st.od.c)} Ax ${normAxis180(st.od.a)}°`;
+  show('OD_prop');
+});
+on('OD_back_in','click',()=>show('BINO_in'));
+on('OD_accept','click',()=>{
+  const base=Number(st.od.s_next);
+  const t025=fmt(base-0.25), t075=fmt(base-0.75);
+  $('od_trial_msg').innerHTML=`S-0.25Dをかざして見やすさを確認します。見やすいと答えた場合は <b class="em-red">${t025}</b> に入れ替えます。変わらないor見えにくいと答えるまで -0.25D を加えていきます。最大で <b class="em-red">${t075}</b> まで加えていきます。`;
+  show('OD_trial');
+});
+on('OD_trial_back','click',()=>show('OD_prop'));
+on('OD_trial_next','click',()=>{
+  $('od_c_plus050').textContent = fmt(addCyl(st.od.c, +0.50));
+  $('od_c_plus025').textContent = fmt(addCyl(st.od.c, +0.25));
+  show('OD_astig');
+});
+on('OD_astig_back','click',()=>show('OD_trial'));
+on('OD_astig_less','click', ()=>{ st.od.c_final = ensureMinusC(st.od.c);   updateODSph(); });
+on('OD_astig_better','click',()=>{ st.od.c_final = addCyl(st.od.c, +0.50); updateODSph(); });
+on('OD_astig_same','click',  ()=>{ st.od.c_final = addCyl(st.od.c, +0.25); updateODSph(); });
+function fogStartPlus(s,c){ const fog=(Number(c)<=-1.75)?1.75:1.25; return Number(s)+fog; }
+function updateODSph(){ $('od_final_start').textContent=fmt(fogStartPlus(st.od.s, st.od.c_final)); $('od_final_maxva').textContent=fmt(st.od.s+0.50); show('OD_sph'); }
+on('OD_sph_back','click',()=>show('OD_astig'));
+on('OD_sph_next','click',()=>{ $('os_out').textContent=`S ${fmt(st.os.s_next)} C ${fmt(st.os.c)} Ax ${normAxis180(st.os.a)}°`; show('OS_prop'); });
+
+on('OS_back_in','click',()=>show('BINO_in'));
+on('OS_accept','click',()=>{
+  const base=Number(st.os.s_next);
+  const t025=fmt(base-0.25), t075=fmt(base-0.75);
+  $('os_trial_msg').innerHTML=`S-0.25Dをかざして見やすさを確認します。見やすいと答えた場合は <b class="em-red">${t025}</b> に入れ替えます。変わらないor見えにくいと答えるまで -0.25D を加えていきます。最大で <b class="em-red">${t075}</b> まで加えていきます。`;
+  show('OS_trial');
+});
+on('OS_trial_back','click',()=>show('OS_prop'));
+on('OS_trial_next','click',()=>{
+  $('os_c_plus050').textContent = fmt(addCyl(st.os.c, +0.50));
+  $('os_c_plus025').textContent = fmt(addCyl(st.os.c, +0.25));
+  show('OS_astig');
+});
+on('OS_astig_back','click',()=>show('OS_trial'));
+on('OS_astig_less','click', ()=>{ st.os.c_final = ensureMinusC(st.os.c);   updateOSSph(); });
+on('OS_astig_better','click',()=>{ st.os.c_final = addCyl(st.os.c, +0.50); updateOSSph(); });
+on('OS_astig_same','click',  ()=>{ st.os.c_final = addCyl(st.os.c, +0.25); updateOSSph(); });
+function updateOSSph(){ $('os_final_start').textContent=fmt(fogStartPlus(st.os.s, st.os.c_final)); $('os_final_maxva').textContent=fmt(st.os.s+0.50); show('OS_sph'); }
+on('OS_sph_back','click',()=>show('OS_astig'));
+on('OS_sph_next','click',()=>{
+  const axOD=normAxis180(st.od.a), axOS=normAxis180(st.os.a);
+  const cOD = st.od.c_final!=null ? st.od.c_final : snapCyl(st.od.c, axOD);
+  const cOS = st.os.c_final!=null ? st.os.c_final : snapCyl(st.os.c, axOS);
+  $('sum_od_out').innerHTML = sumFormat(st.od.s_next, cOD, axOD);
+  $('sum_od_raw').textContent=`S ${fmt(st.od.s)} C ${fmt(st.od.c)} Ax ${axOD}°`;
+  $('sum_os_out').innerHTML = sumFormat(st.os.s_next, cOS, axOS);
+  $('sum_os_raw').textContent=`S ${fmt(st.os.s)} C ${fmt(st.os.c)} Ax ${axOS}°`;
+  show('SUM');
+});
+
+function sumFormat(s,c,ax){
+  const sTxt=((Number(s)>=0?'+':'')+Number(Number(s).toFixed(2)).toFixed(2))+'D';
+  const cTxt=((Number(c)>=0?'+':'')+Number(Number(c).toFixed(2)).toFixed(2))+'D';
+  return '<div class="sum-line">'
+    + '<span class="sum-chip">S '+sTxt+'</span>'
+    + '<span class="sum-chip">C '+cTxt+'</span>'
+    + '<span class="sum-chip">AX '+ax+'°</span>'
+    + '</div>';
+}
+
+on('SUM_back_OS','click',()=>show('OS_sph'));
+on('SUM_restart','click',()=>{['od_s','od_c','od_a','os_s','os_c','os_a'].forEach(id=>{const el=$(id); if(el) el.value='';}); st.od={s:null,c:null,a:null,c_final:null,s_next:null}; st.os={s:null,c:null,a:null,c_final:null,s_next:null}; show('BINO_in');});
+on('SUM_to_RX','click',()=>{
+  const axOD=normAxis180(st.od.a), axOS=normAxis180(st.os.a);
+  const cOD = st.od.c_final!=null ? st.od.c_final : snapCyl(st.od.c, axOD);
+  const cOS = st.os.c_final!=null ? st.os.c_final : snapCyl(st.os.c, axOS);
+  $('rx_od_s').value=(Math.round((st.od.s_next||0)*4)/4).toFixed(2);
+  $('rx_od_c').value=(Math.round(cOD*4)/4).toFixed(2);
+  $('rx_od_a').value=axOD;
+  $('rx_os_s').value=(Math.round((st.os.s_next||0)*4)/4).toFixed(2);
+  $('rx_os_c').value=(Math.round(cOS*4)/4).toFixed(2);
+  $('rx_os_a').value=axOS;
+  show('RX');
+  let r = eyeComputeCL(parseFloat($('rx_od_s').value), parseFloat($('rx_od_c').value), parseFloat($('rx_od_a').value));
+  let l = eyeComputeCL(parseFloat($('rx_os_s').value), parseFloat($('rx_os_c').value), parseFloat($('rx_os_a').value));
+  const bc = suggestBC(parseFloat($('kMean').value));
+  const modeNow2 = getMode();
+  if(modeNow2==='mono'){ const dmOpt2=document.querySelector('input[name="domMono"]:checked'); const dm2 = dmOpt2 ? dmOpt2.value : 'R'; if(dm2==='R'){ l.sphere = Number((Math.round((l.sphere+0.50)*4)/4).toFixed(2)); } else { r.sphere = Number((Math.round((r.sphere+0.50)*4)/4).toFixed(2)); } }
+  let addR=null, addL=null, addLblR='', addLblL='';
+  if(modeNow2==='mf'){ const domOpt=document.querySelector('input[name="dom"]:checked'); const dom = domOpt ? domOpt.value : 'R'; const adds = computeMfAdds(parseFloat($('age').value), dom); addR = adds.r; addL = adds.l; addLblR = adds.rLbl; addLblL = adds.lLbl; }
+  const warnText='この患者は遠近両用が不適の可能性があります。';
+  const rawCRx = Math.abs(Math.round(parseFloat($('rx_od_c').value)*4)/4);
+  const rawCLx = Math.abs(Math.round(parseFloat($('rx_os_c').value)*4)/4);
+  const warnR2 = (modeNow2==='mf' && isFinite(rawCRx) && rawCRx>=1.25) ? warnText : '';
+  const warnL2 = (modeNow2==='mf' && isFinite(rawCLx) && rawCLx>=1.25) ? warnText : '';
+  $('outR').innerHTML = formatCL(r, bc, warnR2, (addR!=null?('+'+addR.toFixed(2)+'D ('+addLblR+')'):null));
+  $('outL').innerHTML = formatCL(l, bc, warnL2, (addL!=null?('+'+addL.toFixed(2)+'D ('+addLblL+')'):null));
+});
+document.querySelectorAll('input[name="mode"]').forEach(el=>el.addEventListener('change', updateModeUI));
+on('RX_back_SUM','click',()=>show('SUM'));
+
+on('btnCLLoad','click',()=>{ $('rS').value=$('rx_od_s').value; $('rC').value=$('rx_od_c').value; $('rAx').value=$('rx_od_a').value; $('lS').value=$('rx_os_s').value; $('lC').value=$('rx_os_c').value; $('lAx').value=$('rx_os_a').value; });
+on('btnCLCalc','click',()=>{
+  const modeNow=getMode();
+  if(modeNow==='mf'){ const age=$('age'); const hint=$('ageHint'); if(!age.value){ if(hint) hint.style.display='block'; $('age').focus(); toast('年齢入力が必要です'); return; } }
+  let r = eyeComputeCL(parseFloat($('rS').value), parseFloat($('rC').value), parseFloat($('rAx').value));
+  let l = eyeComputeCL(parseFloat($('lS').value), parseFloat($('lC').value), parseFloat($('lAx').value));
+  const bc = suggestBC(parseFloat($('kMean').value));
+  if(modeNow==='mono'){ const dmOpt=document.querySelector('input[name="domMono"]:checked'); const dm = dmOpt ? dmOpt.value : 'R'; if(dm==='R'){ l.sphere = Number((Math.round((l.sphere+0.50)*4)/4).toFixed(2)); } else { r.sphere = Number((Math.round((r.sphere+0.50)*4)/4).toFixed(2)); } }
+  let addR=null, addL=null, addLblR='', addLblL='';
+  if(modeNow==='mf'){ const domOpt=document.querySelector('input[name="dom"]:checked'); const dom = domOpt ? domOpt.value : 'R'; const adds = computeMfAdds(parseFloat($('age').value), dom); addR = adds.r; addL = adds.l; addLblR = adds.rLbl; addLblL = adds.lLbl; }
+  const warnText='この患者は遠近両用が不適の可能性があります。';
+  const rawCR = Math.abs(Math.round(parseFloat($('rC').value)*4)/4);
+  const rawCL = Math.abs(Math.round(parseFloat($('lC').value)*4)/4);
+  const warnR = (modeNow==='mf' && isFinite(rawCR) && rawCR>=1.25) ? warnText : '';
+  const warnL = (modeNow==='mf' && isFinite(rawCL) && rawCL>=1.25) ? warnText : '';
+  $('outR').innerHTML = formatCL(r, bc, warnR, (addR!=null?('+'+addR.toFixed(2)+'D ('+addLblR+')'):null));
+  $('outL').innerHTML = formatCL(l, bc, warnL, (addL!=null?('+'+addL.toFixed(2)+'D ('+addLblL+')'):null));
+});
+
+window.addEventListener('keydown',(e)=>{
+  if(e.key==='Enter'){ const sec=$(st.cur); if(!sec) return; e.preventDefault();
+    if(e.shiftKey){ const back=sec.querySelector('.btn:not(.btn-pri)'); if(back) back.click(); }
+    else{ const next=sec.querySelector('.btn.btn-pri')||sec.querySelector('.btn.btn-ok'); if(next) next.click(); }
+  }
+});
+window.addEventListener('load',()=>{ show('BINO_in'); updateModeUI(); });
+</script>
+</body>
+</html>
+<script>
+(function(){
+  if(!window.$){ window.$ = (id)=>document.getElementById(id); }
+  if(!window.toast){ window.toast = (msg)=>alert(msg); }
+  function toNumber(v){
+    if(v===undefined||v===null) return null;
+    const s = String(v).replace(/[０-９]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+                       .replace(/[＋]/g,'+').replace(/[－−]/g,'-').replace(/[．。]/g,'.').trim();
+    if(s==='') return null; const n = parseFloat(s); return isNaN(n) ? null : n;
+  }
+  const r025 = (v)=> Number((Math.round(v/0.25)*0.25).toFixed(2));
+  window.fmtSph = (v)=> (v==null || isNaN(v)) ? '' : (v>0? ('+'+v.toFixed(2)) : v.toFixed(2));
+  window.fmtCyl = (v)=> (v==null || isNaN(v)) ? '' : v.toFixed(2);
+  window.fmtAxis = (v)=> (v==null || isNaN(v)) ? '' : Math.round(v);
+  window.formatRx = (sph,cyl,axis)=>{ const s = fmtSph(sph), c = fmtCyl(cyl), a = fmtAxis(axis); if(!s && !c && !a) return ''; return `Sph ${s}  Cyl ${c}  Axis ${a}`; };
+
+  // ===== あなた定義の計算ルール =====
+  function axisAddition(axis){ if(axis==null || isNaN(axis)) return 0.50; axis = Number(axis); if((axis>=0 && axis<=55) || (axis>=125 && axis<=180)) return 0.50; if(axis>=60 && axis<=120) return 0.25; return 0.50; }
+  function applyCylRule(cylIn, axis){ if(cylIn==null) return null; if(cylIn===0) return 0.00; return r025(cylIn + axisAddition(axis)); }
+  function applyPlusBias(sph){ if(sph==null) return null; if(sph>0) return sph - 0.75; return sph; }
+  function adjustAniso(od, os){
+    if(od==null || os==null) return [od, os];
+    const diff = Math.abs(od - os); if(!(diff >= 2.00)) return [od, os];
+    const absOD = Math.abs(od), absOS = Math.abs(os);
+    const baseIsOD = absOD <= absOS; const base = baseIsOD ? od : os; const other = baseIsOD ? os : od;
+    const otherAdj = (other >= 0) ? (base + 1.75) : (base - 1.75);
+    const adjRounded  = r025(otherAdj); const baseRounded = r025(base);
+    return baseIsOD ? [baseRounded, adjRounded] : [adjRounded, baseRounded];
+  }
+
+  // 年齢→Add候補（①〜③）
+  function updateAddOptions(){
+    const age  = toNumber($('ageGL')?.value); const sel = $('add_select'); if(!sel) return; const opts = sel.options; let set;
+    if(age!=null && age>=40 && age<=45){ set = [1.00, 1.25, 1.50]; }
+    else if(age!=null && age>=46 && age<=52){ set = [1.25, 1.75, 2.25]; }
+    else if(age!=null && age>=53){ set = [1.25, 2.00, 2.50]; }
+    else { set = [1.25, 1.50, 1.75]; }
+    if(opts.length>=4){
+      opts[1].value = set[0].toFixed(2); opts[1].textContent = `① ノートPC／楽譜 (+${set[0].toFixed(2)}D)`;
+      opts[2].value = set[1].toFixed(2); opts[2].textContent = `② スマホ／新聞 (+${set[1].toFixed(2)}D)`;
+      opts[3].value = set[2].toFixed(2); opts[3].textContent = `③ 本 (+${set[2].toFixed(2)}D)`;
+    }
+    if(sel.value === '0'){ sel.selectedIndex = 1; }
+  }
+  window.__gl_updateAdd = updateAddOptions;
+
+  // 計算本体
+  function calculate(){
+    try{
+      const od_sph_raw = toNumber($('od_sph')?.value);
+      const os_sph_raw = toNumber($('os_sph')?.value);
+      const od_sph_in  = applyPlusBias(od_sph_raw);
+      const os_sph_in  = applyPlusBias(os_sph_raw);
+
+      const od_cyl_in = toNumber($('od_cyl')?.value);
+      const os_cyl_in = toNumber($('os_cyl')?.value);
+      const od_axis   = toNumber($('od_axis')?.value);
+      const os_axis   = toNumber($('os_axis')?.value);
+
+      const add_power = toNumber($('add_select')?.value) || 0;
+
+      const [od_sph_far, os_sph_far] = adjustAniso(od_sph_in, os_sph_in);
+      const od_cyl_far = applyCylRule(od_cyl_in, od_axis);
+      const os_cyl_far = applyCylRule(os_cyl_in, os_axis);
+
+      $('od_far').textContent = (od_sph_far==null? '': formatRx(r025(od_sph_far), od_cyl_far, od_axis));
+      $('os_far').textContent = (os_sph_far==null? '': formatRx(r025(os_sph_far), os_cyl_far, os_axis));
+
+      let od_sph_near = (od_sph_far==null)? null : r025(od_sph_far + add_power);
+      let os_sph_near = (os_sph_far==null)? null : r025(os_sph_far + add_power);
+      const [od_sph_near_adj, os_sph_near_adj] = adjustAniso(od_sph_near, os_sph_near);
+
+      $('od_near').textContent = (od_sph_near_adj==null? '': formatRx(r025(od_sph_near_adj), od_cyl_far, od_axis));
+      $('os_near').textContent = (os_sph_near_adj==null? '': formatRx(r025(os_sph_near_adj), os_cyl_far, os_axis));
+    }catch(e){ console.error(e); toast('眼鏡の計算でエラーが発生しました。'); }
+  }
+  window.__gl_calc = calculate;
+
+  // 最終まとめ → GL 連携（目安レンズ取り込み）
+  function parseLensTextToSCAX(t){
+    if(!t) return null; t = String(t).replace(/\s+/g,' ').trim();
+    let m = t.match(/(-?\d+(?:\.\d+)?)[^\d\-+]*\/[^\d\-+]*(-?\d+(?:\.\d+)?)[^\d]*(?:×|x|X)\s*(\d{1,3})/);
+    if(m){ return {S: parseFloat(m[1]), C: parseFloat(m[2]), AX: parseInt(m[3],10)}; }
+    m = t.match(/S(ph)?\s*([+\-]?\d+(?:\.\d+)?)\D+C(yl)?\s*([+\-]?\d+(?:\.\d+)?)\D+(AX|Axis|A)\s*(\d{1,3})/i);
+    if(m){ return {S: parseFloat(m[2]), C: parseFloat(m[4]), AX: parseInt(m[6],10)}; }
+    return null;
+  }
+
+  document.addEventListener('click', (ev)=>{
+    const trg = ev.target; if(!trg) return;
+    if(trg.id === 'SUM_to_GL'){
+      ev.preventDefault();
+      try{
+        const odText = $('sum_od_out') ? $('sum_od_out').innerText : '';
+        const osText = $('sum_os_out') ? $('sum_os_out').innerText : '';
+        const od = parseLensTextToSCAX(odText);
+        const os = parseLensTextToSCAX(osText);
+        const glWrap = $('GL'); if (glWrap && glWrap.style.display === 'none') { glWrap.style.display = 'block'; }
+        if(od){
+          const sNum = isFinite(od.S)? (Math.round(od.S*4)/4) : null;
+          const cNum = isFinite(od.C)? (Math.round(od.C*4)/4) : null;
+          if($('od_sph')) $('od_sph').value = (sNum!=null)? sNum.toFixed(2):'';
+          if($('od_cyl')) $('od_cyl').value = (cNum!=null)? cNum.toFixed(2):'';
+          if($('od_axis')) $('od_axis').value = isFinite(od.AX)? od.AX : '';
+        }
+        if(os){
+          const sNum = isFinite(os.S)? (Math.round(os.S*4)/4) : null;
+          const cNum = isFinite(os.C)? (Math.round(os.C*4)/4) : null;
+          if($('os_sph')) $('os_sph').value = (sNum!=null)? sNum.toFixed(2):'';
+          if($('os_cyl')) $('os_cyl').value = (cNum!=null)? cNum.toFixed(2):'';
+          if($('os_axis')) $('os_axis').value = isFinite(os.AX)? os.AX : '';
+        }
+        if(window.__gl_updateAdd) window.__gl_updateAdd();
+        if(window.__gl_calc) window.__gl_calc();
+        const gl = $('TKGL_PANEL'); if(gl){ gl.scrollIntoView({behavior:'smooth', block:'start'}); }
+      }catch(e){ console.error(e); toast('眼鏡処方への反映に失敗しました'); }
+    }
+    // CLへ移行/再スタート時はGLを隠す
+    if(trg.id === 'SUM_to_RX' || trg.id === 'SUM_restart'){
+      const glWrap = $('GL'); if(glWrap) glWrap.style.display = 'none';
+    }
+  });
+
+  // 年齢/ADDリアクティビティ
+  function bindGLReactivity(){
+    const age = $('ageGL'); const addSel = $('add_select'); const btn = $('calcBtn');
+    if(age){
+      age.addEventListener('input', ()=>{ if(window.__gl_updateAdd) window.__gl_updateAdd(); if(window.__gl_calc) window.__gl_calc(); });
+      age.addEventListener('change', ()=>{ if(window.__gl_updateAdd) window.__gl_updateAdd(); if(window.__gl_calc) window.__gl_calc(); });
+    }
+    if(addSel){ addSel.addEventListener('change', ()=>{ if(window.__gl_calc) window.__gl_calc(); }); }
+    if(btn){ btn.addEventListener('click', ()=>{ if(window.__gl_calc) window.__gl_calc(); }); }
+    if(window.__gl_updateAdd) window.__gl_updateAdd(); // 初期反映
+  }
+
+  window.addEventListener('load', ()=>{
+    const a=$('ageGL'); if(a){ a.disabled=false; } // 眼鏡年齢は常に入力可
+    if(document.documentElement && getComputedStyle(document.documentElement).scrollBehavior!=='smooth'){
+      document.documentElement.style.scrollBehavior='smooth';
+    }
+    bindGLReactivity();
+    // 初期プレースホルダ '--' を消去（空表示に統一）
+    ['od_far','os_far','od_near','os_near'].forEach(id=>{ const el=$(id); if(el && /--/.test(el.textContent||'')) el.textContent=''; });
+  });
+
+  // ===== 「全消去」ボタンの強制削除（右上などにあっても消す） =====
+  (function(){
+    function isKillTarget(el){
+      if(!el) return false;
+      const tag = el.tagName || '';
+      if(!/^(BUTTON|A|DIV|SPAN)$/i.test(tag)) return false;
+      const txt = (el.textContent || '').trim().replace(/\s+/g,'');
+      return txt === '全消去';
+    }
+    function killAll(root=document){
+      root.querySelectorAll('button, a, div, span, [role="button"]').forEach(el=>{ if(isKillTarget(el)) el.remove(); });
+    }
+    // 初回&監視（再出現も即削除）
+    killAll();
+    const mo = new MutationObserver(muts=>{
+      muts.forEach(m=>{ m.addedNodes.forEach(n=>{ if(n.nodeType===1){ if(isKillTarget(n)) n.remove(); else killAll(n); } }); });
+    });
+    mo.observe(document.documentElement, { childList: true, subtree: true });
+  })();
+})();
+</script>
